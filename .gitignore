@@ -1,0 +1,11 @@
+# Kişisel API anahtarı ve SDK yolu burada durur; asla paylaşılmaz
+local.properties
+
+# Derleme çıktıları
+.gradle/
+.kotlin/
+build/
+app/build/
+
+# Kişisel anahtarın gömülü olduğu deneme APK'sı (paylaşılacak sürüm yayin/ klasöründedir)
+/UcusAsistani.apk

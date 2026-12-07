@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Uçuş Asistanı</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// Tema, sayfa çizilmeden önce uygulanır (koyu modda beyaz parlama olmasın)
+try { var t = JSON.parse(localStorage.getItem('ua.theme') || '"system"');
+  var d = t === 'dark' || (t === 'system' && (window.Android && Android.isSystemDark ? Android.isSystemDark() : matchMedia('(prefers-color-scheme: dark)').matches));
+  document.documentElement.dataset.theme = d ? 'dark' : 'light'; } catch (e) {}
+</script>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="mobile.css">
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="brand"><div class="logo">✈</div>Uçuş Asistanı</div>
+  <div class="status"><span id="st"><span class="dotst"></span><span class="txt">Kontrol ediliyor…</span></span></div>
+</div></header>
+
+<main>
+<!-- ======================= BİLET ARA ======================= -->
+<section class="view on" id="v-ara">
+  <div id="noServer" class="banner" style="display:none">⚠️ <div><b>Veri servisine ulaşılamıyor.</b> İnternet bağlantınızı kontrol edin.</div></div>
+  <div id="noToken" class="banner" style="display:none">🔑 <div><b>Canlı fiyatlar kapalı.</b> Fiyatları uygulamada sıralı görmek için ücretsiz bir Travelpayouts API anahtarı gerekiyor. <a href="#" id="openSettings2">Nasıl alınır?</a> Anahtar olmadan da her tarih için hazır arama bağlantıları sunulur.</div></div>
+
+  <div class="card">
+    <div class="search">
+      <div class="pair">
+        <div class="f ac"><label>NEREDEN</label><input id="from" autocomplete="off" placeholder="Şehir veya havalimanı"><div class="ac-list"></div></div>
+        <button class="swap" id="swap" title="Yer değiştir" aria-label="Kalkış ve varışı değiştir">⇅</button>
+        <div class="f ac"><label>NEREYE</label><input id="to" autocomplete="off" placeholder="Şehir veya havalimanı"><div class="ac-list"></div></div>
+      </div>
+      <div class="f d"><label>GİDİŞ</label><input type="date" id="dep"></div>
+      <div class="f d"><label>DÖNÜŞ <span id="owl" class="muted"></span></label><input type="date" id="ret"></div>
+    </div>
+    <div class="opts">
+      <div class="f"><label>YOLCULUK</label><div class="seg" id="trip"><button data-v="rt" class="on">Gidiş-dönüş</button><button data-v="ow">Tek yön</button></div></div>
+      <div class="f"><label>TARİH ESNEKLİĞİ</label><div class="seg" id="flex"><button data-v="0">Tam gün</button><button data-v="1">±1</button><button data-v="3" class="on">±3</button><button data-v="7">±7 gün</button></div></div>
+      <div class="f"><label>AKTARMA</label><div class="seg" id="stops"><button data-v="all" class="on">Hepsi</button><button data-v="direct">Aktarmasız</button><button data-v="conn">Aktarmalı</button></div></div>
+      <div class="f half"><label>KALKIŞ SAATİ</label><select id="tod"><option value="any">Fark etmez</option><option value="m">Sabah (05–12)</option><option value="a">Öğleden sonra (12–18)</option><option value="e">Akşam (18–24)</option><option value="n">Gece (00–05)</option></select></div>
+      <div class="f half"><label>YOLCU</label><select id="pax"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option></select></div>
+      <button class="btn primary" id="go">Uçuşları ara</button>
+    </div>
+    <div class="recent" id="favs"></div>
+    <div class="recent" id="recent"></div>
+  </div>
+
+  <div class="layout">
+    <div>
+      <div id="resActions" class="actions" style="display:none">
+        <button class="btn sm" id="actAlert">🔔 Fiyat alarmı kur</button>
+        <button class="btn sm" id="actFav">☆ Favorilere ekle</button>
+      </div>
+      <div id="resHead"></div>
+      <div id="calWrap" style="display:none" class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap"><h3>Yakın tarihlerde en düşük fiyatlar</h3><span class="muted">Güne dokununca o tarihe göre aranır · koyu = ucuz</span></div><div class="cal" id="cal"></div></div>
+      <div id="sortbar" class="sortbar" style="display:none">
+        <div class="muted" id="resCount"></div>
+        <div class="seg" id="sort"><button data-v="price" class="on">En ucuz</button><button data-v="dur">En kısa</button><button data-v="time">Kalkış saati</button></div>
+      </div>
+      <div class="list" id="results"><div class="card empty">✈️<br><br>Kalkış ve varış noktası ile tarih seçip <b>Uçuşları ara</b>'ya basın.<br><span class="muted">İpucu: Tarih esnekliği yakın günlerdeki daha ucuz biletleri de getirir.</span></div></div>
+      <div id="linksWrap" class="section" style="display:none"><h3>Tarihe göre hazır arama bağlantıları</h3><p class="muted" style="margin-bottom:10px">Her tarih için fiyat karşılaştırma sitelerinde aramayı doğrudan açar.</p><div class="links" id="links"></div></div>
+    </div>
+    <aside>
+      <div class="card" id="weather" style="display:none;margin-bottom:14px"></div>
+      <div class="card"><h3>💡 Akıllı tavsiyeler</h3><p class="muted" style="margin:4px 0 12px">Seçtiğin tarih, rota ve bulunan fiyatlara göre</p><div class="tips" id="tips"><div class="muted">Arama yaptığında burada en uygun tarih, saat ve aktarma tavsiyeleri çıkacak.</div></div></div>
+    </aside>
+  </div>
+</section>
+
+<!-- ======================= FIRSATLAR ======================= -->
+<section class="view" id="v-kampanya">
+  <div><h2>Kampanyalar ve fırsatlar</h2><p class="sub">Havayolu özel teklifleri, şehrinden çıkan en ucuz rotalar ve yaklaşan yoğun dönemler.</p></div>
+  <div class="f ac" style="margin-top:14px"><label>ÇIKIŞ ŞEHRİ</label><input id="kfrom" autocomplete="off"><div class="ac-list"></div></div>
+  <div id="kNoToken" class="banner" style="display:none;margin-top:16px">🔑 <div>Canlı özel teklifler ve ucuz rotalar için Ayarlar'dan Travelpayouts anahtarı ekleyin. Aşağıdaki havayolu kampanya sayfaları ve dönem uyarıları anahtarsız da çalışır.</div></div>
+  <div class="section"><h3>🌍 Bütçene göre nereye gidebilirsin?</h3>
+    <p class="muted" style="margin-bottom:10px">Önümüzdeki 2 ayda bu şehirden tek yön en ucuz rotalar.</p>
+    <div class="seg scroll" id="budget"><button data-v="0" class="on">Hepsi</button><button data-v="2000">2.000 ₺ altı</button><button data-v="4000">4.000 ₺ altı</button><button data-v="7000">7.000 ₺ altı</button><button data-v="12000">12.000 ₺ altı</button></div>
+    <div class="grid3" id="cheapDest" style="margin-top:12px"></div>
+    <div class="muted" id="budgetNote" style="margin-top:8px"></div>
+  </div>
+  <div class="section"><h3>🔥 Havayolu özel teklifleri</h3><div class="grid3" id="offers"></div></div>
+  <div class="section"><h3>📅 Yaklaşan yoğun dönemler</h3><p class="muted" style="margin-bottom:10px">Bu tarihlerde fiyatlar yükselir; biletini erken almak avantajlıdır. Bayram tarihleri tahminidir.</p><div class="grid3" id="peaks"></div></div>
+  <div class="section"><h3>🏷️ Havayollarının kampanya sayfaları</h3><div class="grid3" id="airlinePages"></div></div>
+</section>
+
+<!-- ======================= RADAR ======================= -->
+<section class="view" id="v-radar">
+  <div class="rhead">
+    <div><h2>Canlı uçuş radarı</h2><p class="sub"><span id="rsrc">ADS-B: adsb.lol + adsb.fi</span> · <span id="rupd">—</span></p></div>
+    <div class="rctrl">
+      <button class="btn sm" id="rloc">📍 Konumum</button>
+      <select id="rpreset" class="btn sm" title="Havalimanına git"></select>
+      <select id="rstyle" class="btn sm" title="Harita türü"><option value="light">🗺 Açık harita</option><option value="dark">🌙 Koyu harita</option><option value="topo">⛰ Arazi</option><option value="sat">🛰 Uydu</option></select>
+      <select id="rcolor" class="btn sm" title="Uçak rengi"><option value="yellow">🟡 Klasik sarı</option><option value="alt">🌈 İrtifaya göre</option></select>
+      <label class="btn sm" style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="rlabels" checked> Etiketler</label>
+      <button class="btn sm" id="rpause">⏸ Duraklat</button>
+    </div>
+  </div>
+  <div class="radar">
+    <div id="rmap"></div>
+    <div class="rside">
+      <div class="rstats">
+        <div class="kpi"><div class="l">Uçak</div><div class="v" id="rc">0</div></div>
+        <div class="kpi"><div class="l">Havada</div><div class="v" id="ra">0</div></div>
+        <div class="kpi"><div class="l">Türk tescilli</div><div class="v" id="rt">0</div></div>
+      </div>
+      <div class="pinfo" id="pinfo"></div>
+      <div class="f"><input id="rq" placeholder="Çağrı kodu, tescil veya tip ara (örn. THY, TC-, A321)"></div>
+      <div class="alt-legend" id="altLegend" style="display:none"><span>Yer</span><span class="g"></span><span>40.000 ft</span></div>
+      <div class="muted" id="rnote" style="font-size:12px"></div>
+      <div class="rlist" id="rlist"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= TAKİP ======================= -->
+<section class="view" id="v-takip">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+    <div><h2>Takip</h2><p class="sub">Fiyat alarmların ve kaydettiğin yolculuklar.</p></div>
+    <button class="btn sm" id="alCheck">↻ Şimdi kontrol et</button>
+  </div>
+  <div class="section"><h3>🔔 Fiyat alarmları</h3><p class="muted" id="alInfo" style="margin-bottom:10px"></p><div class="list" id="alerts"></div></div>
+  <div class="section"><h3>🧳 Yolculuklarım</h3><div class="list" id="trips"></div></div>
+</section>
+
+<!-- ======================= AYARLAR ======================= -->
+<section class="view" id="v-ayarlar">
+  <h2>Ayarlar</h2>
+  <div class="card section">
+    <h3>🔑 Canlı fiyat anahtarı</h3>
+    <p class="sub" id="tokState"></p>
+    <p class="sub">Canlı bilet fiyatları Travelpayouts (Aviasales) veri servisinden gelir. Ücretsiz anahtar almak için:</p>
+    <ol class="steps">
+      <li><a href="https://www.travelpayouts.com/" target="_blank" rel="noopener">travelpayouts.com</a> adresinde ücretsiz hesap açın.</li>
+      <li>Panelde <b>Tools → API</b> bölümünden <b>API token</b>'ınızı kopyalayın.</li>
+      <li>Aşağıya yapıştırıp kaydedin. Anahtar yalnızca bu cihazda saklanır.</li>
+    </ol>
+    <div class="f" style="margin-top:14px"><label>TRAVELPAYOUTS API TOKEN</label><input id="tokIn" type="password" placeholder="32 karakterlik anahtar" autocomplete="off"></div>
+    <p class="muted" id="tokMsg" style="margin-top:8px"></p>
+    <button class="btn primary" id="tokSave" style="margin-top:10px">Kaydet</button>
+  </div>
+  <div class="card section">
+    <h3>🎨 Görünüm</h3>
+    <div class="seg" id="theme" style="margin-top:10px"><button data-v="system" class="on">Sistem</button><button data-v="light">Açık</button><button data-v="dark">Koyu</button></div>
+  </div>
+  <div class="card section">
+    <h3>🔔 Fiyat alarmları</h3>
+    <p class="sub">Uygulama kapalıyken de fiyatlar bu sıklıkla kontrol edilir.</p>
+    <div class="seg" id="chk" style="margin-top:10px"><button data-v="3">3 saatte bir</button><button data-v="6" class="on">6 saat</button><button data-v="12">12 saat</button><button data-v="24">Günde bir</button></div>
+    <p class="sub" id="notifState" style="margin-top:12px"></p>
+    <button class="btn sm" id="notifAsk" style="margin-top:8px;display:none">Bildirimlere izin ver</button>
+  </div>
+  <div class="card section">
+    <h3>🧹 Veriler</h3>
+    <p class="sub">Son aramalar ve favoriler yalnızca bu cihazda tutulur.</p>
+    <button class="btn sm" id="clearData" style="margin-top:10px">Arama geçmişini ve favorileri temizle</button>
+  </div>
+  <div class="card section">
+    <h3>ℹ️ Hakkında</h3>
+    <p class="sub" id="about">Uçuş Asistanı</p>
+    <p class="sub">Geliştiren: <b>Ali ÇOLAKEL</b></p>
+    <p class="muted" style="margin-top:6px">Fiyatlar: Travelpayouts (Aviasales) önbellek verisi; kesin fiyat bilet sitesinde doğrulanmalıdır. Radar: adsb.lol ve adsb.fi gönüllü ADS-B ağları. Rota bilgisi: adsbdb.com. Hava durumu: Open-Meteo. Harita: Esri.</p>
+  </div>
+</section>
+</main>
+
+<nav class="nav">
+  <button class="tab on" data-v="ara"><span class="ni">🔎</span><span>Ara</span></button>
+  <button class="tab" data-v="kampanya"><span class="ni">🏷️</span><span>Fırsatlar</span></button>
+  <button class="tab" data-v="radar"><span class="ni">📡</span><span>Radar</span></button>
+  <button class="tab" data-v="takip"><span class="ni">🔔</span><span>Takip</span><span class="nbadge" id="nbadge" style="display:none"></span></button>
+  <button class="tab" data-v="ayarlar"><span class="ni">⚙️</span><span>Ayarlar</span></button>
+</nav>
+
+<dialog id="alDlg">
+  <h2 style="font-size:19px">🔔 Fiyat alarmı</h2>
+  <p class="sub" id="alRoute"></p>
+  <div class="f" style="margin-top:14px"><label>HEDEF FİYAT (₺, kişi başı) — isteğe bağlı</label><input id="alTarget" type="number" inputmode="numeric" min="0" step="50" placeholder="örn. 2500"></div>
+  <label class="chk"><input type="checkbox" id="alDirect"> Yalnızca aktarmasız uçuşlar</label>
+  <p class="muted" style="margin-top:10px">Fiyat hedefin altına inince ya da son kontrole göre %3'ten fazla düşünce bildirim alırsın.</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px"><button class="btn" id="alCancel">Vazgeç</button><button class="btn primary" id="alSave">Alarmı kur</button></div>
+</dialog>
+<div id="toast" class="toast"></div>
+
+<script src="js/app.js"></script>
+<script src="js/extra.js"></script>
+</body>
+</html>
